@@ -1,5 +1,4 @@
-﻿using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MoveisMedeiros.Data;
 using MoveisMedeiros.Models;
@@ -17,6 +16,7 @@ namespace MoveisMedeiros.Controllers
         {
             _context = context;
         }
+
         private async Task<bool> MontadorValido(int montadorId)
         {
             return await _context.Montadores.AnyAsync(m => m.Id == montadorId);
@@ -33,16 +33,25 @@ namespace MoveisMedeiros.Controllers
             return false;
         }
 
+        private IQueryable<Ocorrencia> QueryOcorrenciasCompletas()
+        {
+            return _context.Ocorrencias
+                .Include(oc => oc.Montador)
+                .Include(oc => oc.Obra)
+                    .ThenInclude(o => o.Cliente)
+                .Include(oc => oc.Obra)
+                    .ThenInclude(o => o.Montador)
+                .Include(oc => oc.Obra)
+                    .ThenInclude(o => o.Arquiteto);
+        }
+
         [HttpGet]
         public async Task<IActionResult> GetOcorrencias([FromQuery] int? montadorId, [FromQuery] int? usuarioId)
         {
             if (!await PodeVisualizar(montadorId, usuarioId))
                 return StatusCode(403, "Acesso negado. Apenas montadores e usuários autorizados podem visualizar ocorrências.");
 
-            var ocorrencias = await _context.Ocorrencias
-                .Include(o => o.Obra)
-                .Include(o => o.Montador)
-                .ToListAsync();
+            var ocorrencias = await QueryOcorrenciasCompletas().ToListAsync();
 
             return Ok(ocorrencias);
         }
@@ -51,12 +60,23 @@ namespace MoveisMedeiros.Controllers
         public async Task<IActionResult> GetOcorrencia(int id, [FromQuery] int? montadorId, [FromQuery] int? usuarioId)
         {
             if (!await PodeVisualizar(montadorId, usuarioId))
-                return StatusCode(403, "Acesso negado. Apenas montadores e usuários autorizados podem visualizar ocorrências.");
+                return StatusCode(403, "Acesso negado.");
 
             var ocorrencia = await _context.Ocorrencias
-                .Include(o => o.Obra)
-                .Include(o => o.Montador)
-                .FirstOrDefaultAsync(o => o.Id == id);
+                .Where(oc => oc.Id == id)
+                .Select(oc => new
+                {
+                    oc.Id,
+                    oc.ObraId,
+                    ClienteNome = oc.Obra != null && oc.Obra.Cliente != null ? oc.Obra.Cliente.Nome : null,
+                    Endereco = oc.Obra != null && oc.Obra.Cliente != null ? oc.Obra.Cliente.Endereco : null,
+                    oc.FotoOcorrencia,
+                    oc.Local,
+                    oc.Descricao,
+                    oc.Prazo,
+                    oc.Resolvida
+                })
+                .FirstOrDefaultAsync();
 
             if (ocorrencia == null)
                 return NotFound("Ocorrência não encontrada.");
@@ -68,11 +88,22 @@ namespace MoveisMedeiros.Controllers
         public async Task<IActionResult> GetPorObra(int obraId, [FromQuery] int? montadorId, [FromQuery] int? usuarioId)
         {
             if (!await PodeVisualizar(montadorId, usuarioId))
-                return StatusCode(403, "Acesso negado. Apenas montadores e usuários autorizados podem visualizar ocorrências.");
+                return StatusCode(403, "Acesso negado.");
 
             var ocorrencias = await _context.Ocorrencias
-                .Include(o => o.Montador)
-                .Where(o => o.ObraId == obraId)
+                .Where(oc => oc.ObraId == obraId)
+                .Select(oc => new
+                {
+                    oc.Id,
+                    oc.ObraId,
+                    ClienteNome = oc.Obra != null && oc.Obra.Cliente != null ? oc.Obra.Cliente.Nome : null,
+                    Endereco = oc.Obra != null && oc.Obra.Cliente != null ? oc.Obra.Cliente.Endereco : null,
+                    oc.FotoOcorrencia,
+                    oc.Local,
+                    oc.Descricao,
+                    oc.Prazo,
+                    oc.Resolvida
+                })
                 .ToListAsync();
 
             return Ok(ocorrencias);
@@ -84,8 +115,8 @@ namespace MoveisMedeiros.Controllers
             if (!await MontadorValido(dto.MontadorId))
                 return StatusCode(403, "Acesso negado. Apenas montadores podem registrar ocorrências.");
 
-            var obra = await _context.Obras.FindAsync(dto.ObraId);
-            if (obra == null)
+            var obraExiste = await _context.Obras.AnyAsync(o => o.Id == dto.ObraId);
+            if (!obraExiste)
                 return NotFound("Obra não encontrada.");
 
             var ocorrencia = new Ocorrencia
@@ -102,7 +133,13 @@ namespace MoveisMedeiros.Controllers
             _context.Ocorrencias.Add(ocorrencia);
             await _context.SaveChangesAsync();
 
-            return CreatedAtAction(nameof(GetOcorrencia), new { id = ocorrencia.Id, montadorId = dto.MontadorId }, ocorrencia);
+            var ocorrenciaCompleta = await QueryOcorrenciasCompletas()
+                .FirstOrDefaultAsync(o => o.Id == ocorrencia.Id);
+
+            return CreatedAtAction(
+                nameof(GetOcorrencia),
+                new { id = ocorrencia.Id, montadorId = dto.MontadorId },
+                ocorrenciaCompleta);
         }
 
         [HttpPut("{id}")]
@@ -120,9 +157,14 @@ namespace MoveisMedeiros.Controllers
             ocorrencia.Descricao = dto.Descricao;
             ocorrencia.FotoOcorrencia = dto.FotoOcorrencia;
             ocorrencia.Local = dto.Local;
+            ocorrencia.Prazo = dto.Prazo;
 
             await _context.SaveChangesAsync();
-            return Ok(ocorrencia);
+
+            var ocorrenciaCompleta = await QueryOcorrenciasCompletas()
+                .FirstOrDefaultAsync(o => o.Id == id);
+
+            return Ok(ocorrenciaCompleta);
         }
 
         [HttpDelete("{id:int}")]

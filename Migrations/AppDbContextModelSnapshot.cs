@@ -213,12 +213,7 @@ namespace MoveisMedeiros.Migrations
                     b.Property<int>("MontadorId")
                         .HasColumnType("int");
 
-                    b.Property<string>("NomeArquiteto")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<string>("PDF")
-                        .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<DateOnly>("Prazo")

@@ -74,21 +74,38 @@ namespace MoveisMedeiros.Controllers
         [HttpPost]
         public async Task<IActionResult> Criar(CriarObraDto dto)
         {
+            var arquiteto = await _context.Arquitetos.FindAsync(dto.ArquitetoId);
+            if (arquiteto == null)
+                return BadRequest("Arquiteto não encontrado.");
+
             var obra = new Obra
             {
-              Codigo = dto.Codigo,
-              ClienteId = dto.ClienteId,
-              MontadorId = dto.MontadorId,
-              ArquitetoId = dto.ArquitetoId,
-              DataInspecao = dto.DataInspecao,
-              Prazo = dto.Prazo,
-              PDF = dto.PDF,
-              Status = dto.Status
+                Codigo = dto.Codigo,
+                ClienteId = dto.ClienteId,
+                MontadorId = dto.MontadorId,
+                ArquitetoId = dto.ArquitetoId,
+                DataInspecao = dto.DataInspecao,
+                Prazo = dto.Prazo,
+                PDF = dto.PDF,
+                Status = dto.Status
             };
-            
+
             _context.Obras.Add(obra);
             await _context.SaveChangesAsync();
-            return Ok(obra);
+
+            return Ok(new
+            {
+                obra.Id,
+                obra.Codigo,
+                obra.ClienteId,
+                obra.MontadorId,
+                obra.ArquitetoId,
+                NomeArquiteto = arquiteto.Nome,
+                obra.DataInspecao,
+                obra.Prazo,
+                obra.PDF,
+                obra.Status
+            });
         }
 
         [HttpPatch("{id}/concluir")]

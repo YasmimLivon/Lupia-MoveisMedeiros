@@ -1,5 +1,4 @@
-﻿using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MoveisMedeiros.Data;
 using MoveisMedeiros.Models;
@@ -23,11 +22,35 @@ namespace MoveisMedeiros.Controllers
             return await _context.Montadores.AnyAsync(m => m.Id == montadorId);
         }
 
-        private static bool EstaConcluida(string status)
+        private static bool EstaConcluida(string? status)
         {
-            return status.Equals("Resolvida", StringComparison.OrdinalIgnoreCase) ||
-                   status.Equals("Concluída", StringComparison.OrdinalIgnoreCase) ||
-                   status.Equals("Concluida", StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(status))
+                return false;
+
+            var statusLimpo = status.Trim();
+            return statusLimpo.Equals("Resolvida", StringComparison.OrdinalIgnoreCase) ||
+                   statusLimpo.Equals("Resolvido", StringComparison.OrdinalIgnoreCase) ||
+                   statusLimpo.Equals("Concluída", StringComparison.OrdinalIgnoreCase) ||
+                   statusLimpo.Equals("Concluida", StringComparison.OrdinalIgnoreCase) ||
+                   statusLimpo.Equals("Concluído", StringComparison.OrdinalIgnoreCase) ||
+                   statusLimpo.Equals("Concluido", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private IQueryable<ResolucaoOcorrencia> QueryResolucoesCompletas()
+        {
+            return _context.ResolucaoOcorrencias
+                .Include(r => r.Montador)
+                .Include(r => r.Ocorrencia)
+                    .ThenInclude(oc => oc.Montador)
+                .Include(r => r.Ocorrencia)
+                    .ThenInclude(oc => oc.Obra)
+                        .ThenInclude(o => o.Cliente)
+                .Include(r => r.Ocorrencia)
+                    .ThenInclude(oc => oc.Obra)
+                        .ThenInclude(o => o.Montador)
+                .Include(r => r.Ocorrencia)
+                    .ThenInclude(oc => oc.Obra)
+                        .ThenInclude(o => o.Arquiteto);
         }
 
         [HttpGet]
@@ -36,9 +59,7 @@ namespace MoveisMedeiros.Controllers
             if (!await MontadorValido(montadorId))
                 return StatusCode(403, "Acesso negado. Apenas montadores podem acessar resoluções de ocorrências.");
 
-            var resolucoes = await _context.ResolucaoOcorrencias
-                .Include(r => r.Ocorrencia)
-                .ToListAsync();
+            var resolucoes = await QueryResolucoesCompletas().ToListAsync();
 
             return Ok(resolucoes);
         }
@@ -49,8 +70,7 @@ namespace MoveisMedeiros.Controllers
             if (!await MontadorValido(montadorId))
                 return StatusCode(403, "Acesso negado. Apenas montadores podem visualizar resoluções de ocorrências.");
 
-            var resolucao = await _context.ResolucaoOcorrencias
-                .Include(r => r.Ocorrencia)
+            var resolucao = await QueryResolucoesCompletas()
                 .FirstOrDefaultAsync(r => r.Id == id);
 
             if (resolucao == null)
@@ -65,7 +85,7 @@ namespace MoveisMedeiros.Controllers
             if (!await MontadorValido(montadorId))
                 return StatusCode(403, "Acesso negado. Apenas montadores podem visualizar resoluções de ocorrências.");
 
-            var resolucao = await _context.ResolucaoOcorrencias
+            var resolucao = await QueryResolucoesCompletas()
                 .FirstOrDefaultAsync(r => r.OcorrenciaId == ocorrenciaId);
 
             if (resolucao == null)
@@ -78,7 +98,7 @@ namespace MoveisMedeiros.Controllers
         public async Task<IActionResult> Criar(CriarResolucaoOcorrenciaDto dto)
         {
             if (!await MontadorValido(dto.MontadorId))
-                return StatusCode(403, "Acesso negado. Apenas montadores podem registrar resoluções de ocorrências.");
+                return BadRequest("Montador não encontrado.");
 
             var ocorrencia = await _context.Ocorrencias.FindAsync(dto.OcorrenciaId);
             if (ocorrencia == null)
@@ -88,6 +108,7 @@ namespace MoveisMedeiros.Controllers
             {
                 OcorrenciaId = dto.OcorrenciaId,
                 AcaoTomada = dto.AcaoTomada,
+                MontadorId = dto.MontadorId,
                 PrazoResolucao = dto.PrazoResolucao,
                 Status = dto.Status,
                 DataResolucao = dto.DataResolucao,
@@ -99,7 +120,13 @@ namespace MoveisMedeiros.Controllers
             _context.ResolucaoOcorrencias.Add(resolucao);
             await _context.SaveChangesAsync();
 
-            return CreatedAtAction(nameof(GetResolucao), new { id = resolucao.Id, montadorId = dto.MontadorId }, resolucao);
+            var resolucaoCompleta = await QueryResolucoesCompletas()
+                .FirstOrDefaultAsync(r => r.Id == resolucao.Id);
+
+            return CreatedAtAction(
+                nameof(GetResolucao),
+                new { id = resolucao.Id, montadorId = dto.MontadorId },
+                resolucaoCompleta);
         }
 
         [HttpPut("{id}")]
@@ -116,6 +143,7 @@ namespace MoveisMedeiros.Controllers
                 return NotFound("Resolução não encontrada.");
 
             resolucao.AcaoTomada = dto.AcaoTomada;
+            resolucao.MontadorId = dto.MontadorId;
             resolucao.PrazoResolucao = dto.PrazoResolucao;
             resolucao.Status = dto.Status;
             resolucao.DataResolucao = dto.DataResolucao;
@@ -125,7 +153,11 @@ namespace MoveisMedeiros.Controllers
                 resolucao.Ocorrencia.Resolvida = EstaConcluida(dto.Status);
 
             await _context.SaveChangesAsync();
-            return Ok(resolucao);
+
+            var resolucaoCompleta = await QueryResolucoesCompletas()
+                .FirstOrDefaultAsync(r => r.Id == id);
+
+            return Ok(resolucaoCompleta);
         }
 
         [HttpDelete("{id}")]
