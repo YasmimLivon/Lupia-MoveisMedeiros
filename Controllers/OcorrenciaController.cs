@@ -110,19 +110,24 @@ namespace MoveisMedeiros.Controllers
         }
 
         [HttpPost]
-        public async Task<IActionResult> Criar(CriarOcorrenciaDto dto)
+        public async Task<IActionResult> Criar(CriarOcorrenciaDto dto, [FromQuery] int? usuarioId)
         {
-            if (!await MontadorValido(dto.MontadorId))
-                return StatusCode(403, "Acesso negado. Apenas montadores podem registrar ocorrências.");
+            var montadorEhValido = await MontadorValido(dto.MontadorId);
+            var usuarioEhValido = usuarioId.HasValue && await _context.Usuarios.AnyAsync(u => u.Id == usuarioId.Value);
 
-            var obraExiste = await _context.Obras.AnyAsync(o => o.Id == dto.ObraId);
-            if (!obraExiste)
+            if (!montadorEhValido && !usuarioEhValido)
+                return StatusCode(403, "Acesso negado. Apenas montadores ou usuários autorizados podem registrar ocorrências.");
+
+            var obra = await _context.Obras.FirstOrDefaultAsync(o => o.Id == dto.ObraId);
+            if (obra == null)
                 return NotFound("Obra não encontrada.");
+
+            var montadorIdFinal = montadorEhValido ? dto.MontadorId : obra.MontadorId;
 
             var ocorrencia = new Ocorrencia
             {
                 ObraId = dto.ObraId,
-                MontadorId = dto.MontadorId,
+                MontadorId = montadorIdFinal,
                 FotoOcorrencia = dto.FotoOcorrencia,
                 Descricao = dto.Descricao,
                 Local = dto.Local,
@@ -138,22 +143,25 @@ namespace MoveisMedeiros.Controllers
 
             return CreatedAtAction(
                 nameof(GetOcorrencia),
-                new { id = ocorrencia.Id, montadorId = dto.MontadorId },
+                new { id = ocorrencia.Id, montadorId = montadorIdFinal },
                 ocorrenciaCompleta);
         }
 
         [HttpPut("{id}")]
-        public async Task<IActionResult> Atualizar(int id, CriarOcorrenciaDto dto)
+        public async Task<IActionResult> Atualizar(int id, CriarOcorrenciaDto dto, [FromQuery] int? usuarioId)
         {
-            if (!await MontadorValido(dto.MontadorId))
-                return StatusCode(403, "Acesso negado. Apenas montadores podem editar ocorrências.");
+            var montadorEhValido = await MontadorValido(dto.MontadorId);
+            var usuarioEhValido = usuarioId.HasValue && await _context.Usuarios.AnyAsync(u => u.Id == usuarioId.Value);
+
+            if (!montadorEhValido && !usuarioEhValido)
+                return StatusCode(403, "Acesso negado. Apenas montadores ou usuários autorizados podem editar ocorrências.");
 
             var ocorrencia = await _context.Ocorrencias.FindAsync(id);
             if (ocorrencia == null)
                 return NotFound("Ocorrência não encontrada.");
 
             ocorrencia.ObraId = dto.ObraId;
-            ocorrencia.MontadorId = dto.MontadorId;
+            ocorrencia.MontadorId = montadorEhValido ? dto.MontadorId : ocorrencia.MontadorId;
             ocorrencia.Descricao = dto.Descricao;
             ocorrencia.FotoOcorrencia = dto.FotoOcorrencia;
             ocorrencia.Local = dto.Local;
