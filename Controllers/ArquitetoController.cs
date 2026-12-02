@@ -18,16 +18,17 @@ namespace MoveisMedeiros.Controllers
             _context = context;
         }
 
-        private async Task<bool> UsuarioValido(int usuarioId)
+        private async Task<bool> EhEscritorio(int usuarioId)
         {
-            return await _context.Usuarios.AnyAsync(u => u.Id == usuarioId);
+            return await _context.Usuarios
+                .AnyAsync(u => u.Id == usuarioId && u.Perfil == "Escritorio");
         }
 
         [HttpGet]
         public async Task<IActionResult> GetArquitetos([FromQuery] int usuarioId)
         {
-            if (!await UsuarioValido(usuarioId))
-                return StatusCode(403, "Acesso negado. Apenas usuários autorizados podem visualizar arquitetos.");
+            if (!await EhEscritorio(usuarioId))
+                return StatusCode(403, "Acesso negado. Apenas usuários do escritório podem visualizar arquitetos.");
 
             var arquitetos = await _context.Arquitetos.ToListAsync();
             return Ok(arquitetos);
@@ -36,8 +37,8 @@ namespace MoveisMedeiros.Controllers
         [HttpGet("{id:int}")]
         public async Task<IActionResult> GetArquiteto(int id, [FromQuery] int usuarioId)
         {
-            if (!await UsuarioValido(usuarioId))
-                return StatusCode(403, "Acesso negado. Apenas usuários autorizados podem visualizar arquitetos.");
+            if (!await EhEscritorio(usuarioId))
+                return StatusCode(403, "Acesso negado. Apenas usuários do escritório podem visualizar arquitetos.");
 
             var arquiteto = await _context.Arquitetos.FindAsync(id);
             if (arquiteto == null)
@@ -49,8 +50,8 @@ namespace MoveisMedeiros.Controllers
         [HttpPost]
         public async Task<IActionResult> Criar(CriarArquitetoDto dto)
         {
-            if (!await UsuarioValido(dto.UsuarioId))
-                return StatusCode(403, "Acesso negado. Apenas usuários podem cadastrar arquitetos.");
+            if (!await EhEscritorio(dto.UsuarioId))
+                return StatusCode(403, "Acesso negado. Apenas usuários do escritório podem cadastrar arquitetos.");
 
             var arquiteto = new Arquiteto
             {
@@ -68,8 +69,8 @@ namespace MoveisMedeiros.Controllers
         [HttpPut("{id:int}")]
         public async Task<IActionResult> Atualizar(int id, CriarArquitetoDto dto)
         {
-            if (!await UsuarioValido(dto.UsuarioId))
-                return StatusCode(403, "Acesso negado. Apenas usuários podem editar arquitetos.");
+            if (!await EhEscritorio(dto.UsuarioId))
+                return StatusCode(403, "Acesso negado. Apenas usuários do escritório podem editar arquitetos.");
 
             var arquiteto = await _context.Arquitetos.FindAsync(id);
             if (arquiteto == null)

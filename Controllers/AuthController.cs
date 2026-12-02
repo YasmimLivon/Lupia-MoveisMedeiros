@@ -59,7 +59,9 @@ namespace MoveisMedeiros.Controllers
             return Ok(new
             {
                 Id = user.Id,
-                Identificador = user.Email ?? user.CPF ?? user.CNPJ
+                Identificador = user.Email ?? user.CPF ?? user.CNPJ,
+                Perfil = user.Perfil,
+                MontadorId = user.MontadorId
             });
         }
 
@@ -93,15 +95,15 @@ namespace MoveisMedeiros.Controllers
             }
 
 
-
             var novoUsuario = new Usuario
             {
                 Email = email,
                 CPF = cpf,
                 CNPJ = cnpj,
-                Senha = registerRequest.Senha
+                Senha = registerRequest.Senha,
+                Perfil = string.IsNullOrEmpty(registerRequest.Perfil) ? "Escritorio" : registerRequest.Perfil,
+                MontadorId = registerRequest.MontadorId
             };
-
 
             _context.Usuarios.Add(novoUsuario);
             await _context.SaveChangesAsync();

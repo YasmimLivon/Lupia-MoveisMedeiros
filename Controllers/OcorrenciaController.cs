@@ -17,20 +17,10 @@ namespace MoveisMedeiros.Controllers
             _context = context;
         }
 
-        private async Task<bool> MontadorValido(int montadorId)
+        private async Task<Usuario?> ObterUsuario(int? usuarioId)
         {
-            return await _context.Montadores.AnyAsync(m => m.Id == montadorId);
-        }
-
-        private async Task<bool> PodeVisualizar(int? montadorId, int? usuarioId)
-        {
-            if (montadorId.HasValue && await _context.Montadores.AnyAsync(m => m.Id == montadorId.Value))
-                return true;
-
-            if (usuarioId.HasValue && await _context.Usuarios.AnyAsync(u => u.Id == usuarioId.Value))
-                return true;
-
-            return false;
+            if (!usuarioId.HasValue) return null;
+            return await _context.Usuarios.FindAsync(usuarioId.Value);
         }
 
         private IQueryable<Ocorrencia> QueryOcorrenciasCompletas()
@@ -46,49 +36,67 @@ namespace MoveisMedeiros.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> GetOcorrencias([FromQuery] int? montadorId, [FromQuery] int? usuarioId)
+        public async Task<IActionResult> GetOcorrencias([FromQuery] int? usuarioId)
         {
-            if (!await PodeVisualizar(montadorId, usuarioId))
-                return StatusCode(403, "Acesso negado. Apenas montadores e usuários autorizados podem visualizar ocorrências.");
+            var usuario = await ObterUsuario(usuarioId);
+            if (usuario == null)
+                return Unauthorized("Usuário inválido.");
 
-            var ocorrencias = await QueryOcorrenciasCompletas().ToListAsync();
+            var query = QueryOcorrenciasCompletas();
 
-            return Ok(ocorrencias);
+            
+            if (usuario.Perfil == "Montador")
+            {
+                query = query.Where(oc =>
+                    oc.MontadorId == usuario.MontadorId ||
+                    (oc.Obra != null && oc.Obra.MontadorId == usuario.MontadorId));
+            }
+
+            return Ok(await query.ToListAsync());
         }
 
         [HttpGet("{id}")]
-        public async Task<IActionResult> GetOcorrencia(int id, [FromQuery] int? montadorId, [FromQuery] int? usuarioId)
+        public async Task<IActionResult> GetOcorrencia(int id, [FromQuery] int? usuarioId)
         {
-            if (!await PodeVisualizar(montadorId, usuarioId))
-                return StatusCode(403, "Acesso negado.");
+            var usuario = await ObterUsuario(usuarioId);
+            if (usuario == null)
+                return Unauthorized("Usuário inválido.");
 
             var ocorrencia = await _context.Ocorrencias
-                .Where(oc => oc.Id == id)
-                .Select(oc => new
-                {
-                    oc.Id,
-                    oc.ObraId,
-                    ClienteNome = oc.Obra != null && oc.Obra.Cliente != null ? oc.Obra.Cliente.Nome : null,
-                    Endereco = oc.Obra != null && oc.Obra.Cliente != null ? oc.Obra.Cliente.Endereco : null,
-                    oc.FotoOcorrencia,
-                    oc.Local,
-                    oc.Descricao,
-                    oc.Prazo,
-                    oc.Resolvida
-                })
-                .FirstOrDefaultAsync();
+                .Include(oc => oc.Obra)
+                    .ThenInclude(o => o.Cliente)
+                .FirstOrDefaultAsync(oc => oc.Id == id);
 
             if (ocorrencia == null)
                 return NotFound("Ocorrência não encontrada.");
 
-            return Ok(ocorrencia);
+            if (usuario.Perfil == "Montador" &&
+                ocorrencia.MontadorId != usuario.MontadorId &&
+                ocorrencia.Obra?.MontadorId != usuario.MontadorId)
+            {
+                return StatusCode(403, "Você não tem permissão para visualizar esta ocorrência.");
+            }
+
+            return Ok(new
+            {
+                ocorrencia.Id,
+                ocorrencia.ObraId,
+                ClienteNome = ocorrencia.Obra?.Cliente?.Nome,
+                Endereco = ocorrencia.Obra?.Cliente?.Endereco,
+                ocorrencia.FotoOcorrencia,
+                ocorrencia.Local,
+                ocorrencia.Descricao,
+                ocorrencia.Prazo,
+                ocorrencia.Resolvida
+            });
         }
 
         [HttpGet("obra/{obraId:int}")]
-        public async Task<IActionResult> GetPorObra(int obraId, [FromQuery] int? montadorId, [FromQuery] int? usuarioId)
+        public async Task<IActionResult> GetPorObra(int obraId, [FromQuery] int? usuarioId)
         {
-            if (!await PodeVisualizar(montadorId, usuarioId))
-                return StatusCode(403, "Acesso negado.");
+            var usuario = await ObterUsuario(usuarioId);
+            if (usuario == null)
+                return Unauthorized("Usuário inválido.");
 
             var ocorrencias = await _context.Ocorrencias
                 .Where(oc => oc.ObraId == obraId)
@@ -109,20 +117,24 @@ namespace MoveisMedeiros.Controllers
             return Ok(ocorrencias);
         }
 
+       
         [HttpPost]
-        public async Task<IActionResult> Criar(CriarOcorrenciaDto dto, [FromQuery] int? usuarioId)
+        public async Task<IActionResult> Criar(CriarOcorrenciaDto dto, [FromQuery] int usuarioId)
         {
-            var montadorEhValido = await MontadorValido(dto.MontadorId);
-            var usuarioEhValido = usuarioId.HasValue && await _context.Usuarios.AnyAsync(u => u.Id == usuarioId.Value);
-
-            if (!montadorEhValido && !usuarioEhValido)
-                return StatusCode(403, "Acesso negado. Apenas montadores ou usuários autorizados podem registrar ocorrências.");
+            var usuario = await ObterUsuario(usuarioId);
+            if (usuario == null)
+                return Unauthorized("Usuário inválido.");
 
             var obra = await _context.Obras.FirstOrDefaultAsync(o => o.Id == dto.ObraId);
             if (obra == null)
                 return NotFound("Obra não encontrada.");
 
-            var montadorIdFinal = montadorEhValido ? dto.MontadorId : obra.MontadorId;
+            if (usuario.Perfil == "Montador" && obra.MontadorId != usuario.MontadorId)
+                return StatusCode(403, "Você só pode relatar ocorrências nas suas próprias obras.");
+
+            var montadorIdFinal = usuario.Perfil == "Montador" && usuario.MontadorId.HasValue
+                ? usuario.MontadorId.Value
+                : (dto.MontadorId > 0 ? dto.MontadorId : obra.MontadorId);
 
             var ocorrencia = new Ocorrencia
             {
@@ -135,6 +147,9 @@ namespace MoveisMedeiros.Controllers
                 Resolvida = false
             };
 
+           
+            obra.Status = "Com Ocorrência";
+
             _context.Ocorrencias.Add(ocorrencia);
             await _context.SaveChangesAsync();
 
@@ -143,25 +158,34 @@ namespace MoveisMedeiros.Controllers
 
             return CreatedAtAction(
                 nameof(GetOcorrencia),
-                new { id = ocorrencia.Id, montadorId = montadorIdFinal },
+                new { id = ocorrencia.Id, usuarioId },
                 ocorrenciaCompleta);
         }
 
+      
         [HttpPut("{id}")]
-        public async Task<IActionResult> Atualizar(int id, CriarOcorrenciaDto dto, [FromQuery] int? usuarioId)
+        public async Task<IActionResult> Atualizar(int id, CriarOcorrenciaDto dto, [FromQuery] int usuarioId)
         {
-            var montadorEhValido = await MontadorValido(dto.MontadorId);
-            var usuarioEhValido = usuarioId.HasValue && await _context.Usuarios.AnyAsync(u => u.Id == usuarioId.Value);
+            var usuario = await ObterUsuario(usuarioId);
+            if (usuario == null)
+                return Unauthorized("Usuário inválido.");
 
-            if (!montadorEhValido && !usuarioEhValido)
-                return StatusCode(403, "Acesso negado. Apenas montadores ou usuários autorizados podem editar ocorrências.");
+            var ocorrencia = await _context.Ocorrencias
+                .Include(o => o.Obra)
+                .FirstOrDefaultAsync(o => o.Id == id);
 
-            var ocorrencia = await _context.Ocorrencias.FindAsync(id);
             if (ocorrencia == null)
                 return NotFound("Ocorrência não encontrada.");
 
-            ocorrencia.ObraId = dto.ObraId;
-            ocorrencia.MontadorId = montadorEhValido ? dto.MontadorId : ocorrencia.MontadorId;
+            if (usuario.Perfil == "Montador")
+            {
+                if (ocorrencia.MontadorId != usuario.MontadorId && ocorrencia.Obra?.MontadorId != usuario.MontadorId)
+                    return StatusCode(403, "Você não tem permissão para editar esta ocorrência.");
+
+                if (ocorrencia.Resolvida)
+                    return StatusCode(403, "Não é possível editar uma ocorrência já solucionada.");
+            }
+
             ocorrencia.Descricao = dto.Descricao;
             ocorrencia.FotoOcorrencia = dto.FotoOcorrencia;
             ocorrencia.Local = dto.Local;
@@ -175,11 +199,52 @@ namespace MoveisMedeiros.Controllers
             return Ok(ocorrenciaCompleta);
         }
 
-        [HttpDelete("{id:int}")]
-        public async Task<IActionResult> Deletar(int id, [FromQuery] int? montadorId, [FromQuery] int? usuarioId)
+        
+        [HttpPatch("{id}/solucionar")]
+        public async Task<IActionResult> Solucionar(int id, [FromQuery] int usuarioId)
         {
-            if (!await PodeVisualizar(montadorId, usuarioId))
-                return StatusCode(403, "Acesso negado. Apenas montadores e usuários autorizados podem visualizar ocorrências.");
+            var usuario = await ObterUsuario(usuarioId);
+            if (usuario == null)
+                return Unauthorized("Usuário inválido.");
+
+            var ocorrencia = await _context.Ocorrencias
+                .Include(o => o.Obra)
+                .FirstOrDefaultAsync(o => o.Id == id);
+
+            if (ocorrencia == null)
+                return NotFound("Ocorrência não encontrada.");
+
+           
+            if (usuario.Perfil == "Montador" &&
+                ocorrencia.MontadorId != usuario.MontadorId &&
+                ocorrencia.Obra?.MontadorId != usuario.MontadorId)
+            {
+                return StatusCode(403, "Você só pode solucionar ocorrências das suas próprias obras.");
+            }
+
+            ocorrencia.Resolvida = true;
+
+            if (ocorrencia.Obra != null)
+            {
+                var temOutrasAbertas = await _context.Ocorrencias
+                    .AnyAsync(o => o.ObraId == ocorrencia.ObraId && o.Id != id && !o.Resolvida);
+
+                if (!temOutrasAbertas)
+                    ocorrencia.Obra.Status = "Concluída";
+            }
+
+            await _context.SaveChangesAsync();
+
+            return Ok(ocorrencia);
+        }
+
+
+        [HttpDelete("{id:int}")]
+        public async Task<IActionResult> Deletar(int id, [FromQuery] int usuarioId)
+        {
+            var usuario = await ObterUsuario(usuarioId);
+            if (usuario == null || usuario.Perfil != "Escritorio")
+                return StatusCode(403, "Apenas usuários do escritório podem excluir ocorrências.");
 
             var ocorrencia = await _context.Ocorrencias.FindAsync(id);
             if (ocorrencia == null)
