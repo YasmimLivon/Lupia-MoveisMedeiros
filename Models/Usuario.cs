@@ -7,5 +7,8 @@
         public string? CPF { get; set; }
         public string? CNPJ { get; set; }
         public string Senha { get; set; } = string.Empty;
+
+        public string Perfil { get; set; } = "Escritorio";
+        public int? MontadorId { get; set; }
     }
 }

@@ -18,15 +18,16 @@ namespace MoveisMedeiros.Controllers
             _context = context;
         }
 
-        private async Task<bool> UsuarioValido(int usuarioId)
+        private async Task<bool> EhEscritorio(int usuarioId)
         {
-            return await _context.Usuarios.AnyAsync(u => u.Id == usuarioId);
+            return await _context.Usuarios
+                .AnyAsync(u => u.Id == usuarioId && u.Perfil == "Escritorio");
         }
 
         [HttpGet]
         public async Task<IActionResult> GetMontadores([FromQuery] int usuarioId)
         {
-            if (!await UsuarioValido(usuarioId))
+            if (!await EhEscritorio(usuarioId))
                 return StatusCode(403, "Acesso negado. Apenas usuários autorizados podem visualizar montadores.");
 
             var montadores = await _context.Montadores.ToListAsync();
@@ -36,7 +37,7 @@ namespace MoveisMedeiros.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetMontador(int id, [FromQuery] int usuarioId)
         {
-            if (!await UsuarioValido(usuarioId))
+            if (!await EhEscritorio(usuarioId))
                 return StatusCode(403, "Acesso negado. Apenas usuários autorizados podem visualizar montadores.");
 
             var montador = await _context.Montadores.FindAsync(id);
@@ -49,8 +50,8 @@ namespace MoveisMedeiros.Controllers
         [HttpPost]
         public async Task<IActionResult> Criar(CriarMontadorDto dto)
         {
-            if (!await UsuarioValido(dto.UsuarioId))
-                return StatusCode(403, "Acesso negado. Apenas usuários podem cadastrar montadores.");
+            if (!await EhEscritorio(dto.UsuarioId))
+                return StatusCode(403, "Acesso negado. Apenas usuários do escritório podem cadastrar montadores.");
 
             var montador = new Montador
             {
@@ -67,8 +68,8 @@ namespace MoveisMedeiros.Controllers
         [HttpPut("{id}")]
         public async Task<IActionResult> Atualizar(int id, CriarMontadorDto dto)
         {
-            if (!await UsuarioValido(dto.UsuarioId))
-                return StatusCode(403, "Acesso negado. Apenas usuários podem editar montadores.");
+            if (!await EhEscritorio(dto.UsuarioId))
+                return StatusCode(403, "Acesso negado. Apenas usuários do escritório podem editar montadores.");
 
             var montador = await _context.Montadores.FindAsync(id);
             if (montador == null)
@@ -76,7 +77,7 @@ namespace MoveisMedeiros.Controllers
 
             montador.Nome = dto.Nome;
             montador.Telefone = dto.Telefone;
-
+            
             await _context.SaveChangesAsync();
             return Ok(montador);
         }

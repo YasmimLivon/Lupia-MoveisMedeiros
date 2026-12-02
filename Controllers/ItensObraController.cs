@@ -16,6 +16,7 @@ namespace MoveisMedeiros.Controllers
         {
             _context = context;
         }
+      
 
         [HttpGet("obra/{obraId:int}")]
         public async Task<IActionResult> GetPorObra(int obraId)
