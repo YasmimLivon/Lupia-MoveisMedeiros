@@ -44,7 +44,6 @@ namespace MoveisMedeiros.Controllers
 
             var query = QueryOcorrenciasCompletas();
 
-            
             if (usuario.Perfil == "Montador")
             {
                 query = query.Where(oc =>
@@ -117,7 +116,6 @@ namespace MoveisMedeiros.Controllers
             return Ok(ocorrencias);
         }
 
-       
         [HttpPost]
         public async Task<IActionResult> Criar(CriarOcorrenciaDto dto, [FromQuery] int usuarioId)
         {
@@ -132,9 +130,26 @@ namespace MoveisMedeiros.Controllers
             if (usuario.Perfil == "Montador" && obra.MontadorId != usuario.MontadorId)
                 return StatusCode(403, "Você só pode relatar ocorrências nas suas próprias obras.");
 
-            var montadorIdFinal = usuario.Perfil == "Montador" && usuario.MontadorId.HasValue
+            int montadorIdFinal = usuario.Perfil == "Montador" && usuario.MontadorId.HasValue
                 ? usuario.MontadorId.Value
                 : (dto.MontadorId > 0 ? dto.MontadorId : obra.MontadorId);
+
+            bool montadorExiste = await _context.Montadores.AnyAsync(m => m.Id == montadorIdFinal);
+            if (!montadorExiste)
+            {
+                if (await _context.Montadores.AnyAsync(m => m.Id == obra.MontadorId))
+                {
+                    montadorIdFinal = obra.MontadorId;
+                }
+                else
+                {
+                    var primeiroMontador = await _context.Montadores.FirstOrDefaultAsync();
+                    if (primeiroMontador == null)
+                        return BadRequest("Nenhum montador cadastrado no sistema para vincular à ocorrência.");
+
+                    montadorIdFinal = primeiroMontador.Id;
+                }
+            }
 
             var ocorrencia = new Ocorrencia
             {
@@ -147,7 +162,6 @@ namespace MoveisMedeiros.Controllers
                 Resolvida = false
             };
 
-           
             obra.Status = "Com Ocorrência";
 
             _context.Ocorrencias.Add(ocorrencia);
@@ -162,7 +176,6 @@ namespace MoveisMedeiros.Controllers
                 ocorrenciaCompleta);
         }
 
-      
         [HttpPut("{id}")]
         public async Task<IActionResult> Atualizar(int id, CriarOcorrenciaDto dto, [FromQuery] int usuarioId)
         {
@@ -199,7 +212,6 @@ namespace MoveisMedeiros.Controllers
             return Ok(ocorrenciaCompleta);
         }
 
-        
         [HttpPatch("{id}/solucionar")]
         public async Task<IActionResult> Solucionar(int id, [FromQuery] int usuarioId)
         {
@@ -214,7 +226,6 @@ namespace MoveisMedeiros.Controllers
             if (ocorrencia == null)
                 return NotFound("Ocorrência não encontrada.");
 
-           
             if (usuario.Perfil == "Montador" &&
                 ocorrencia.MontadorId != usuario.MontadorId &&
                 ocorrencia.Obra?.MontadorId != usuario.MontadorId)
@@ -230,14 +241,13 @@ namespace MoveisMedeiros.Controllers
                     .AnyAsync(o => o.ObraId == ocorrencia.ObraId && o.Id != id && !o.Resolvida);
 
                 if (!temOutrasAbertas)
-                    ocorrencia.Obra.Status = "Concluída";
+                    ocorrencia.Obra.Status = "Em Andamento";
             }
 
             await _context.SaveChangesAsync();
 
             return Ok(ocorrencia);
         }
-
 
         [HttpDelete("{id:int}")]
         public async Task<IActionResult> Deletar(int id, [FromQuery] int usuarioId)
